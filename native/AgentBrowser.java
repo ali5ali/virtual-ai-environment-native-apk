@@ -40,7 +40,9 @@ public final class AgentBrowser {
     private Runnable idleRunnable;
 
     private AgentBrowser(Context c) {
-        context = c.getApplicationContext();
+        // Use the current Activity context when available. A WebView created only
+        // from Application context can fail on Android devices even with INTERNET.
+        context = c;
         webView = new WebView(context);
         WebSettings s = webView.getSettings();
         s.setJavaScriptEnabled(true);
@@ -67,7 +69,10 @@ public final class AgentBrowser {
                 scheduleIdle();
             }
             @Override public void onReceivedError(WebView view, WebResourceRequest request, WebResourceError error) {
-                if (request == null || request.isForMainFrame()) failPending("خطأ تحميل الصفحة: " + (error == null ? "غير معروف" : error.getDescription()));
+                if (request == null || request.isForMainFrame()) failPending("خطأ تحميل الصفحة: " + (error == null ? "غير معروف" : error.getErrorCode()+" — "+error.getDescription()));
+            }
+            @Override public void onReceivedHttpError(WebView view, WebResourceRequest request, android.webkit.WebResourceResponse errorResponse) {
+                if (request != null && request.isForMainFrame() && errorResponse != null && errorResponse.getStatusCode() >= 400) failPending("صفحة الموقع أعادت HTTP "+errorResponse.getStatusCode());
             }
             @Override public void onReceivedSslError(WebView view, SslErrorHandler handler, android.net.http.SslError error) {
                 handler.cancel(); failPending("تم رفض شهادة SSL غير الموثوقة؛ لم يتم تجاوز تحذير الأمان");
@@ -80,7 +85,10 @@ public final class AgentBrowser {
     }
 
     public static AgentBrowser get(Context c) {
-        synchronized (LOCK) { if (instance == null) instance = new AgentBrowser(c); return instance; }
+        synchronized (LOCK) {
+            if (instance == null || (c instanceof Activity && instance.context != c)) instance = new AgentBrowser(c);
+            return instance;
+        }
     }
     public WebView getWebView() { return webView; }
     public String getLastUrl() { return lastUrl; }
